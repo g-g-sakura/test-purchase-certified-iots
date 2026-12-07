@@ -1,22 +1,480 @@
 ﻿<!DOCTYPE html>
-<html lang="ja">
-<HEAD>
-<TITLE>WiFi Router #1</TITLE>
-</HEAD>
-<BODY>
-<H1>WiFi Router #1</H1>
-Recently, we purchased a certain WiFi Router which was certifed by a certification program claiming &quot;fixed-time&quot;.
-It costs more than 200USD, so it should be categorized as not &quot;entry-level&quot;.
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analysis Report on the Cryptographic Implementation of a Wi-Fi Router Admin Login</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: formal technical note from a national security agency, sober and exact
+   IDEA: a LaTeX-typeset security guide (cover sheet, numbered chapters, R-boxed recommendations)
+   PICTURE: the cover sheet itself, with its version table and a recommendation box below
+   COLOUR and TYPE: white paper, one deep institutional blue, red only for warnings; Source Sans 3 + Noto Sans JP
+   LAYOUT: sheets of paper on a grey desk; chapter openers, running header, appendices at the end */
+:root{color-scheme:light dark;
+  --desk:light-dark(#d9dce1,#0e1117);--paper:light-dark(#ffffff,#171b22);--ink:light-dark(#1b1e24,#e3e6eb);
+  --muted:light-dark(#5a606b,#9aa1ac);--rule:light-dark(#c9ced6,#343b46);
+  --blue:light-dark(#1d3f77,#8fb0e6);--blue-bg:light-dark(#eef2f8,#1c2535);--blue-line:light-dark(#9fb1d0,#3a4d6e);
+  --red:light-dark(#b3261e,#ff8a80);--red-bg:light-dark(#fbeeed,#341c1b);
+  --amber:light-dark(#8a5a00,#e3b341);--amber-bg:light-dark(#fbf4e1,#33290f);
+  --green:light-dark(#1e6b3a,#6fd08c);--green-bg:light-dark(#e9f5ed,#14301e);
+  --code:light-dark(#f4f5f7,#11151b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--desk);color:var(--ink);overflow-x:clip;
+  font:16px/1.8 "Source Sans 3","Noto Sans JP","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif}
+.sheet{max-width:880px;margin:32px auto;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.18),0 8px 28px rgba(0,0,0,.08);
+  padding:clamp(28px,6vw,72px) clamp(20px,7vw,84px)}
+p,li{max-width:70ch}
+a{color:var(--blue);text-underline-offset:2px}
+strong{font-weight:700}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;background:var(--code);padding:1px 4px;border-radius:2px;overflow-wrap:anywhere}
 
-After setting up the WiFi Router, we found the following code fragment:
-<pre><code>
-const p = 89894891;
-const g = 2;
-const clientPrivateKey = Math.floor(Math.random() * 1000);
-let clientPublicKey = modPow(g, clientPrivateKey, p);
-</code></pre>
+/* cover */
+.cover{position:relative;min-height:min(1100px,calc(100vh - 64px));display:flex;flex-direction:column;padding-left:clamp(44px,10vw,120px)}
+.cover::before{content:"";position:absolute;left:0;top:0;bottom:0;width:clamp(18px,4vw,44px);background:var(--blue)}
+.cover .kind{color:var(--muted);font-size:15px;margin:0 0 clamp(60px,14vh,160px);border-bottom:1px solid var(--rule);padding-bottom:12px}
+.cover h1{font-size:clamp(28px,4.6vw,44px);line-height:1.3;color:var(--blue);margin:0 0 20px;text-wrap:balance;font-weight:700}
+.cover .sub{font-size:17px;color:var(--muted);margin:0 0 auto}
+.cover .refline{font-size:14px;color:var(--muted);margin:48px 0 8px}
+.ver{border-collapse:collapse;font-size:14px;width:100%;max-width:520px;margin:8px 0 28px}
+.ver th,.ver td{border:1px solid var(--rule);padding:6px 10px;text-align:left;vertical-align:top}
+.ver th{background:var(--blue-bg);color:var(--blue);font-weight:600}
+.cover .prod{font-size:14px;color:var(--muted);border-top:1px solid var(--rule);padding-top:14px}
 
-It is really surprising that the private key is generated using <code>Math.random</code>, and such implementation is certified!
+/* running header */
+.run{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);border-bottom:1px solid var(--rule);padding-bottom:8px;margin-bottom:40px}
 
-</BODY>
+/* headings */
+.chap{margin:72px 0 24px;page-break-before:always}
+.run+.chap{margin-top:8px}
+.chap .no{display:block;font-size:16px;color:var(--muted);font-weight:500;letter-spacing:.02em}
+.chap h2{margin:4px 0 0;font-size:clamp(26px,3.6vw,34px);line-height:1.3;color:var(--blue);font-weight:700;padding-bottom:12px;border-bottom:2px solid var(--blue)}
+h3{font-size:19px;color:var(--blue);margin:36px 0 10px;font-weight:700}
+h3 .n{margin-right:.6em}
+
+/* table of contents */
+.toc h2{font-size:28px;color:var(--blue);margin:0 0 20px;padding-bottom:10px;border-bottom:2px solid var(--blue)}
+.toc ol{list-style:none;padding:0;margin:0}
+.toc li{max-width:none}
+.toc a{display:flex;gap:12px;align-items:baseline;color:var(--ink);text-decoration:none;padding:5px 0}
+.toc a:hover .t{color:var(--blue);text-decoration:underline}
+.toc .c{font-weight:700;width:2.2em;flex:none;color:var(--blue)}
+.toc .t{flex:none;max-width:80%}
+.toc .dots{flex:1;border-bottom:1px dotted var(--rule);transform:translateY(-4px)}
+.toc .c-main>a{font-weight:700;margin-top:10px}
+.toc .sub a{padding-left:2.8em;font-size:15px}
+
+/* boxes */
+.box{margin:22px 0;border:1px solid var(--blue-line);background:var(--blue-bg);display:grid;grid-template-columns:auto minmax(0,1fr)}
+.box .ic{width:52px;display:flex;justify-content:center;padding-top:14px;background:var(--blue);color:var(--paper)}
+.box .ic svg{width:26px;height:26px}
+.box .bd{padding:12px 18px 14px}
+.box .hd{font-weight:700;color:var(--blue);margin-bottom:2px}
+.box.warn{border-color:var(--red);background:var(--red-bg)}
+.box.warn .ic{background:var(--red)}
+.box.warn .hd{color:var(--red)}
+
+.rec{margin:20px 0;border:1.5px solid var(--blue);background:var(--paper)}
+.rec .hd{display:flex;gap:0;align-items:stretch;background:var(--blue-bg);border-bottom:1px solid var(--blue-line)}
+.rec .id{background:var(--blue);color:var(--paper);font-weight:700;padding:8px 14px;white-space:nowrap;display:flex;align-items:center}
+.rec .tt{font-weight:700;color:var(--blue);padding:8px 14px}
+.rec .bd{padding:10px 16px 12px;font-size:15.5px}
+.rec .bd p{margin:0}
+.who{font-size:14px;color:var(--muted);margin:24px 0 -6px}
+
+/* tables */
+figure.tb{margin:22px 0 26px}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.65}
+th,td{border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:8px 10px;text-align:left;vertical-align:top}
+thead th{border-top:2px solid var(--blue);border-bottom:1.5px solid var(--blue);color:var(--blue);font-weight:700;background:var(--blue-bg)}
+tbody tr:last-child td{border-bottom:2px solid var(--blue)}
+figcaption{font-size:14px;color:var(--muted);text-align:center;margin-top:8px}
+figcaption b{color:var(--ink);font-weight:600;margin-right:.6em}
+
+.tag{display:inline-block;font-size:13px;font-weight:700;padding:0 7px;border:1px solid;white-space:nowrap}
+.tag.bad{color:var(--red);background:var(--red-bg)}
+.tag.warn{color:var(--amber);background:var(--amber-bg)}
+.tag.ok{color:var(--green);background:var(--green-bg)}
+.score{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+
+pre{background:var(--code);border:1px solid var(--rule);border-left:3px solid var(--blue);padding:14px 16px;overflow-x:auto;font-size:13.5px;line-height:1.6;margin:0}
+pre code{background:none;padding:0;overflow-wrap:normal}
+.codehd{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);margin-top:16px;margin-bottom:4px}
+.copy{font:inherit;font-size:13px;color:var(--blue);background:var(--paper);border:1px solid var(--blue-line);padding:6px 12px;min-height:36px;cursor:pointer}
+.copy:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.note{font-size:14.5px;color:var(--muted);border-left:3px solid var(--rule);padding:2px 0 2px 14px;margin:14px 0}
+ol.flow li,.body ul li,.body ol li{margin-bottom:8px}
+
+/* bibliography */
+.bib{list-style:none;padding:0;counter-reset:b}
+.bib li{counter-increment:b;display:grid;grid-template-columns:3em minmax(0,1fr);margin-bottom:10px;font-size:15px;max-width:none}
+.bib li::before{content:"[" counter(b) "]";color:var(--blue);font-weight:700}
+.bib a{overflow-wrap:anywhere}
+
+.endnote{margin-top:56px;font-size:13.5px;color:var(--muted);border-top:1px solid var(--rule);padding-top:14px}
+
+@media(max-width:600px){
+  .sheet{margin:0 0 12px}
+  table{font-size:13.5px}
+  .stack thead{display:none}
+  .stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}
+  .stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}
+  .stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;font-weight:700;color:var(--blue);font-size:12.5px}
+  .stack td:empty{display:none}
+  .stack tbody tr:last-child{border-bottom:2px solid var(--blue)}
+  .stack tbody tr:last-child td{border-bottom:0}
+  .toc .t{max-width:none;flex:1}.toc .dots{display:none}
+  .box .ic{width:40px}
+}
+@media print{
+  body{background:#fff}.sheet{box-shadow:none;margin:0;max-width:none;padding:0}
+  .cover{min-height:96vh;page-break-after:always}.copy{display:none}
+  .toc{page-break-after:always}
+  @page{margin:22mm 20mm 20mm;@bottom-center{content:"– " counter(page) " –";font-size:9pt;color:#555}
+    @bottom-left{content:"Analysis Report on the Cryptographic Implementation of a Wi-Fi Router Admin Login";font-size:8pt;color:#777}}
+  @page:first{@bottom-center{content:none}@bottom-left{content:none}}
+}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;const t=c.closest('table');c.dataset.l=(t.tHead?t.tHead.rows[0]:t.rows[0]).cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10.8" y="10" width="2.4" height="8" fill="currentColor"/><circle cx="12" cy="6.9" r="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 2.5 22.5 21h-21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="10.9" y="9" width="2.2" height="6.5" fill="currentColor"/><circle cx="12" cy="18" r="1.3" fill="currentColor"/></symbol>
+</svg>
+
+
+<!-- ===== Cover ===== -->
+<section class="sheet">
+  <div class="cover">
+    <p class="kind">Technical Note / Cryptographic Implementation Analysis</p>
+    <h1>Analysis Report on the Cryptographic Implementation of a Wi-Fi Router Admin Login</h1>
+    <p class="sub">Target: <strong>[Enter product name, model number and firmware version]</strong> (JC-STAR ★1 certified product)</p>
+
+    <p class="refline">Document history</p>
+    <table class="ver">
+      <thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead>
+      <tbody>
+        <tr><td>1.0</td><td>5 December 2026</td><td>Initial version</td></tr>
+        <tr><td>1.1</td><td>6 December 2026</td><td>Layout changes (no change to content)</td></tr>
+        <tr><td>1.1-en</td><td>7 December 2026</td><td>English translation of version 1.1</td></tr>
+      </tbody>
+    </table>
+    <p class="prod">Analysis: static analysis and review of public documents by an AI (Claude)</p>
+  </div>
+</section>
+
+<!-- ===== Front matter + TOC ===== -->
+<section class="sheet">
+  <div class="run"><span>Analysis Report on the Cryptographic Implementation of a Wi-Fi Router Admin Login</span><span>Version 1.1</span></div>
+
+  <div class="box warn" role="note">
+    <div class="ic"><svg aria-hidden="true"><use href="#i-warn"/></svg></div>
+    <div class="bd">
+      <div class="hd">Scope of this report</div>
+      This report presents the results of a static analysis of the HTML/JavaScript retrieved from the admin interface of a router purchased by its owner, together with the AI's assessment. No attacks were carried out against the device and no traffic was intercepted. Conformity assessments are the AI's interpretation and are not official determinations by IPA or any evaluation body. Items marked "unverified" need to be confirmed on the actual device.
+    </div>
+  </div>
+
+  <nav class="toc" aria-label="Table of contents">
+    <h2>Contents</h2>
+    <ol>
+      <li class="c-main"><a href="#summary"><span class="c">1</span><span class="t">Summary</span><span class="dots"></span></a></li>
+      <li class="c-main"><a href="#impl"><span class="c">2</span><span class="t">Implementation overview</span><span class="dots"></span></a></li>
+      <li class="sub"><a href="#impl-1"><span class="t">2.1　Login flow</span><span class="dots"></span></a></li>
+      <li class="sub"><a href="#impl-2"><span class="t">2.2　Relevant code (excerpt)</span><span class="dots"></span></a></li>
+      <li class="sub"><a href="#impl-3"><span class="t">2.3　Cryptographic weaknesses</span><span class="dots"></span></a></li>
+      <li class="c-main"><a href="#criteria"><span class="c">3</span><span class="t">Conformity with evaluation criteria (AI assessment)</span><span class="dots"></span></a></li>
+      <li class="sub"><a href="#criteria-1"><span class="t">3.1　Does Requirement 5-1 apply at ★1?</span><span class="dots"></span></a></li>
+      <li class="sub"><a href="#criteria-2"><span class="t">3.2　Assessment by criterion</span><span class="dots"></span></a></li>
+      <li class="sub"><a href="#criteria-3"><span class="t">3.3　Overall product verdict (depends on assumptions)</span><span class="dots"></span></a></li>
+      <li class="c-main"><a href="#reason"><span class="c">4</span><span class="t">Rationale</span><span class="dots"></span></a></li>
+      <li class="c-main"><a href="#vuln"><span class="c">5</span><span class="t">Is this a vulnerability?</span><span class="dots"></span></a></li>
+      <li class="c-main"><a href="#cwe"><span class="c">6</span><span class="t">Related CWEs</span><span class="dots"></span></a></li>
+      <li class="c-main"><a href="#capec"><span class="c">7</span><span class="t">Related CAPEC entries</span><span class="dots"></span></a></li>
+      <li class="c-main"><a href="#cvss"><span class="c">8</span><span class="t">CVSS scores</span><span class="dots"></span></a></li>
+      <li class="c-main"><a href="#todo"><span class="c">9</span><span class="t">Open items and recommended countermeasures</span><span class="dots"></span></a></li>
+      <li class="c-main"><a href="#reclist"><span class="c">A</span><span class="t">Appendix A: List of recommendations</span><span class="dots"></span></a></li>
+      <li class="c-main"><a href="#refs"><span class="c">B</span><span class="t">Appendix B: References</span><span class="dots"></span></a></li>
+    </ol>
+  </nav>
+</section>
+
+<!-- ===== Body ===== -->
+<main class="sheet body">
+  <div class="run"><span>Analysis Report on the Cryptographic Implementation of a Wi-Fi Router Admin Login</span><span>Version 1.1</span></div>
+
+  <div class="chap" id="summary"><span class="no">Chapter 1</span><h2>Summary</h2></div>
+  <ul>
+    <li>The admin interface login derives a shared key through a proprietary key exchange (Diffie-Hellman-like) and encrypts traffic with AES-128-CBC. However, the prime used is <code>p = 89894891</code> (about 27 bits), and the client private key is <code>Math.floor(Math.random() * 1000)</code>, which means <strong>there are only 1,000 possible values</strong>. Anyone who can observe the traffic can recover the shared key instantly. This encryption layer provides essentially no confidentiality.</li>
+    <li>Under JC-STAR ★1, <strong>Requirement 5-1 ("communicate securely using best practice cryptography") does apply</strong>. The ★1 conformance criterion S1.1-12 (protection against eavesdropping) is derived from Requirement 5-1.</li>
+    <li>The AI's assessment is that <strong>this proprietary encryption layer does not qualify as the "best practice cryptography" required by Requirement 5-1</strong>. Whether the product as a whole conforms to S1.1-12 depends on whether the admin interface uses <strong>HTTPS or HTTP by default</strong>.</li>
+    <li>If HTTP is the default (or the interface is only available over HTTP), we consider this a vulnerability. In that case the CVSS v3.1 base score is <strong>7.1 (High)</strong> (<code>AV:A/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H</code>). If HTTPS is enforced by default, we consider it a design weakness (a hardening issue) rather than a standalone vulnerability.</li>
+  </ul>
+
+  <div class="chap" id="impl"><span class="no">Chapter 2</span><h2>Implementation overview</h2></div>
+
+  <h3 id="impl-1"><span class="n">2.1</span>Login flow</h3>
+  <ol class="flow">
+    <li><strong>Key exchange (<code>/dniapi/transPublic</code>)</strong>: The browser uses <code>p = 89894891</code>, <code>g = 2</code> and a private key <code>a = floor(Math.random()×1000)</code>, and sends the public value <code>A = g^a mod p</code>. The router returns its public value <code>B</code> Base64-encoded (not encrypted). The shared secret is <code>s = B^a mod p</code>.</li>
+    <li><strong>Key derivation</strong>: The shared secret <code>s</code> is converted to a string and 32 bytes are derived with PBKDF2-HMAC-SHA256 (10,000 iterations, <strong>empty salt</strong>). The first 16 bytes are used as the AES-128 key and the last 16 bytes as the IV. The IV stays fixed for the whole session.</li>
+    <li><strong>Login request (<code>/dniapi/login</code>)</strong>: The username goes through <code>dniEncrypt</code> (Base64 plus random padding characters, which is not encryption), and the password is encrypted with a hard-coded RSA-2048 public key (PKCS#1 v1.5, jsencrypt). The combined payload is then encrypted with AES-CBC and sent.</li>
+    <li><strong>Subsequent traffic</strong>: The browser's public value <code>A</code> is sent in cleartext in the <code>frontPublic</code> HTTP header on every request. Response data is decrypted with a key derived from the shared secret <code>s</code>. The post-login <code>app.js</code> uses the same scheme, and the Bearer token is sent in a header.</li>
+  </ol>
+
+  <h3 id="impl-2"><span class="n">2.2</span>Relevant code (excerpt)</h3>
+  <div class="codehd"><span>Listing 2.1　Key exchange and key derivation (from LOGIN.htm)</span><button class="copy" type="button" data-for="code1">Copy</button></div>
+<pre><code id="code1">function transPublic() {
+  const p = 89894891;
+  const g = 2;
+  const clientPrivateKey = Math.floor(Math.random() * 1000);
+  let clientPublicKey = modPow(g, clientPrivateKey, p);
+  ...
+}
+
+function generateKeyIv(inputString) {
+  const keySize = 16;  const ivSize = 16;  const iterations = 10000;
+  const salt = CryptoJS.lib.WordArray.create();      // empty salt
+  const derivedKey = CryptoJS.PBKDF2(inputString, salt, {
+    keySize: (keySize + ivSize) / 4, iterations, hasher: CryptoJS.algo.SHA256 });
+  ...  // first 16 bytes → AES key, last 16 bytes → IV
+}</code></pre>
+
+  <h3 id="impl-3"><span class="n">2.3</span>Cryptographic weaknesses</h3>
+  <figure class="tb">
+  <table class="stack">
+    <thead><tr><th style="width:18%">Item</th><th style="width:24%">Implementation</th><th>Issue</th></tr></thead>
+    <tbody>
+    <tr><td>Key exchange group size</td><td>Prime of about 27 bits</td><td>CRYPTREC criteria require 2048 bits or more for DH. At this size the discrete logarithm can be solved instantly.</td></tr>
+    <tr><td>Private key space</td><td>1,000 values (0–999)</td><td>Because the public value <code>A</code> is sent in cleartext, trying all 1,000 values identifies the private key and therefore the shared secret.</td></tr>
+    <tr><td>Random number generation</td><td><code>Math.random()</code></td><td>Not a cryptographically secure random number generator (<code>crypto.getRandomValues</code>). However, the biggest problem here is that the key space has only 1,000 values. Fixing the random number generator alone does not make it secure.</td></tr>
+    <tr><td>Peer authentication</td><td>None</td><td>The key exchange does not authenticate the other party, so it cannot prevent man-in-the-middle attacks.</td></tr>
+    <tr><td>Key derivation</td><td>PBKDF2 with empty salt</td><td>The input shared-secret space is so small that increasing the iteration count makes no difference.</td></tr>
+    <tr><td>IV</td><td>Derived together with the key; fixed for the session</td><td>CBC mode requires an unpredictable IV. Reusing the same IV means identical plaintext prefixes produce identical ciphertext.</td></tr>
+    <tr><td>Integrity</td><td>No MAC (AES-CBC only)</td><td>Tampering cannot be detected.</td></tr>
+    <tr><td>Password</td><td>RSA-2048 (PKCS#1 v1.5), public key embedded in the page</td><td>The password itself is protected by RSA. However, it is unverified whether the RSA ciphertext can simply be resent to log in (replay), and whether the private key is shared across all units.</td></tr>
+    </tbody>
+  </table>
+  <figcaption><b>Table 2.1</b>Cryptographic weaknesses</figcaption>
+  </figure>
+
+  <div class="chap" id="criteria"><span class="no">Chapter 3</span><h2>Conformity with evaluation criteria (AI assessment)</h2></div>
+
+  <h3 id="criteria-1"><span class="n">3.1</span>Does Requirement 5-1 apply at ★1?</h3>
+  <div class="box" role="note">
+    <div class="ic"><svg aria-hidden="true"><use href="#i-info"/></svg></div>
+    <div class="bd">
+      <div class="hd">Conclusion: it applies.</div>
+      In IPA's "★1 Conformance Criteria", the ★1 conformance criteria S1.1-01 to S1.1-16 are selected from the full set of security requirements (the long list). Among them, <strong>Requirement 5-1, "The product shall use best practice cryptography to communicate securely", is explicitly listed as the requirement on which S1.1-12 (protection against eavesdropping) is based</strong>. In addition, the correspondence table of conformance criteria and evaluation procedures also maps Requirement 5-7 (confidentiality of critical security parameters communicated via remotely accessible network interfaces) to S1.1-12.
+    </div>
+  </div>
+  <p>Note that what is assessed at ★1 is not Requirement 5-1 itself but <strong>the S1.1-12 criterion and its evaluation items</strong>, which make it concrete. S1.1-12 states that "protective measures against eavesdropping are in place for information assets to be protected that are transmitted over the network". The specific assessment criteria are given in the ★1 Supplemental Evaluation Guidance (Questions 00-5, 12-2, 12-7, among others). The statement that "★1 selects only the minimum requirements" means that a subset was chosen from the long list. S1.1-12 is among those that were chosen.</p>
+
+  <h3 id="criteria-2"><span class="n">3.2</span>Assessment by criterion</h3>
+  <figure class="tb">
+  <table class="stack">
+    <thead><tr><th style="width:22%">Criterion</th><th>Content</th><th style="width:26%">AI assessment</th></tr></thead>
+    <tbody>
+    <tr><td>Requirement 5-1 → S1.1-12</td><td>Protect communications using best practice cryptography</td><td><span class="tag bad">Proprietary layer does not conform</span><br>The overall verdict depends on the HTTPS default (3.3)</td></tr>
+    <tr><td>Supplemental Q00-5</td><td>Cryptographic strength must always follow the CRYPTREC "Guidelines on Cryptographic Strength Requirements (Algorithm and Key Length Selection)"</td><td><span class="tag bad">Does not conform</span><br>27-bit group; private key equivalent to 10 bits</td></tr>
+    <tr><td>Supplemental Q12-7</td><td>Ciphers not on the e-Government Recommended Ciphers List must be disabled by default</td><td><span class="tag warn">Needs review</span><br>AES, SHA-256 and PBKDF2 are on the list, but the protocol as a whole does not reach a usable strength</td></tr>
+    <tr><td>Supplemental Q12-2</td><td>Where both HTTP and HTTPS are offered, HTTPS must be the default, HTTP must be enabled by the user, and the manual must include a warning</td><td><span class="tag warn">Unverified</span><br>The page code anticipates both HTTP and HTTPS (it branches on <code>location.protocol</code>)</td></tr>
+    <tr><td>Requirement 5-7 (correspondence table)</td><td>Confidentiality of critical security parameters sent over remotely accessible interfaces</td><td><span class="tag bad">Does not conform over HTTP</span><br>Session tokens and similar data are effectively in cleartext</td></tr>
+    </tbody>
+  </table>
+  <figcaption><b>Table 3.1</b>Assessment by criterion</figcaption>
+  </figure>
+
+  <h3 id="criteria-3"><span class="n">3.3</span>Overall product verdict (depends on assumptions)</h3>
+  <figure class="tb">
+  <table class="stack">
+    <thead><tr><th style="width:38%">Assumption</th><th>Assessment against S1.1-12</th></tr></thead>
+    <tbody>
+    <tr><td><strong>A:</strong> The admin interface uses HTTP by default (or HTTP only)</td><td><span class="tag bad">Likely non-conformant</span> Protection against eavesdropping relies on the proprietary encryption layer, which provides no real protection.</td></tr>
+    <tr><td><strong>B:</strong> HTTPS by default; HTTP must be explicitly enabled by the user, with a warning</td><td><span class="tag ok">Could conform</span> TLS provides the protection and the proprietary layer is only supplementary. However, when HTTP is enabled, there is effectively no protection, as in assumption A.</td></tr>
+    </tbody>
+  </table>
+  <figcaption><b>Table 3.2</b>Overall product verdict</figcaption>
+  </figure>
+
+  <div class="chap" id="reason"><span class="no">Chapter 4</span><h2>Rationale</h2></div>
+  <ol>
+    <li><strong>It does not meet the JC-STAR definition</strong>: The ★1 glossary defines "best practice cryptography" as "cryptography that is suitable for the corresponding use case and has no indications of a feasible attack with current readily available techniques". The key exchange here can be broken by trying just 1,000 values. That is a state in which a "feasible attack" exists.</li>
+    <li><strong>ETSI EN 303 645 also covers key generation</strong>: The JC-STAR definition is the same text as clause 3.1 of ETSI EN 303 645. Its NOTE 1 states that the notion of best practice applies not only to the cryptographic primitives but also to "implementation, key generation and handling of keys". Even if components such as AES and SHA-256 are recommended algorithms, the result is not best practice if the key generation and group size are inadequate.</li>
+    <li><strong>It violates the CRYPTREC key length criteria</strong>: Question 00-5 of the Supplemental Guidance requires strict adherence to the CRYPTREC "Guidelines on Cryptographic Strength Requirements (Algorithm and Key Length Selection)". The criterion for DH keys is 2048 bits or more (112-bit security), and 27 bits falls far short of it.</li>
+    <li><strong>It is not acceptable under foreign standards either</strong>: NISTIR 8259A calls for the use of "demonstrably secure cryptographic modules for standardized cryptographic algorithms". EN 18031-1 (the harmonised standard for the EU Radio Equipment Directive) lists "CCK-2 CCK generation mechanisms" (how keys are generated) and "CRY-1 Best practice cryptography" as requirements. Annex I of the EU CRA requires encryption by "state of the art mechanisms".</li>
+    <li><strong>JC-STAR has no explicit text on random numbers</strong>: JC-STAR ★1 contains no clause about the random number generator used to generate keys. This assessment is therefore based on the definition of best practice and on the key length criteria, not on the random number generator itself.</li>
+  </ol>
+
+  <div class="chap" id="vuln"><span class="no">Chapter 5</span><h2>Is this a vulnerability?</h2></div>
+  <div class="box warn" role="note">
+    <div class="ic"><svg aria-hidden="true"><use href="#i-warn"/></svg></div>
+    <div class="bd">
+      <div class="hd">AI assessment</div>
+      The proprietary encryption layer is cryptographically broken (a design weakness). <strong>Whether it is an exploitable vulnerability depends on whether the channel is HTTP or HTTPS</strong>.
+    </div>
+  </div>
+  <ul>
+    <li><strong>When the admin interface is used over HTTP (assumption A): we consider it a vulnerability.</strong> An attacker who can observe traffic on the same LAN or Wi-Fi can recover the shared key from the cleartext public value <code>A</code> by trying just 1,000 values, and can read the contents of encrypted requests and responses. Using the Bearer token sent in the header, the attacker may be able to hijack the admin session and change settings. In addition, because the traffic appears to be encrypted, users and the manufacturer may wrongly assume that "HTTP is safe too".</li>
+    <li><strong>When HTTPS is enforced by default (assumption B): we do not consider it a standalone vulnerability.</strong> Traffic is protected by TLS and the proprietary layer is only supplementary. However, as long as a setting exists that can enable HTTP, there is effectively no protection when it is used. We recommend revising the design (removing the proprietary layer and enforcing HTTPS).</li>
+    <li>Because the password itself is protected by RSA-2048, eavesdropping alone does not necessarily reveal the plaintext password. However, whether a login is possible by resending the RSA ciphertext (replay) is unverified.</li>
+  </ul>
+
+  <div class="chap" id="cwe"><span class="no">Chapter 6</span><h2>Related CWEs</h2></div>
+  <figure class="tb">
+  <table class="stack">
+    <thead><tr><th style="width:16%">CWE</th><th style="width:34%">Name</th><th>Where it applies</th></tr></thead>
+    <tbody>
+    <tr><td><a href="https://cwe.mitre.org/data/definitions/326.html">CWE-326</a></td><td>Inadequate Encryption Strength</td><td>Group of about 27 bits; effective security of about 10 bits. <strong>The core issue</strong></td></tr>
+    <tr><td><a href="https://cwe.mitre.org/data/definitions/334.html">CWE-334</a></td><td>Small Space of Random Values</td><td>Only 1,000 possible private keys</td></tr>
+    <tr><td><a href="https://cwe.mitre.org/data/definitions/338.html">CWE-338</a></td><td>Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)</td><td><code>Math.random()</code> is used for key generation</td></tr>
+    <tr><td><a href="https://cwe.mitre.org/data/definitions/330.html">CWE-330</a></td><td>Use of Insufficiently Random Values</td><td>Parent category of the two above (CWE-334, CWE-338)</td></tr>
+    <tr><td><a href="https://cwe.mitre.org/data/definitions/327.html">CWE-327</a></td><td>Use of a Broken or Risky Cryptographic Algorithm</td><td>Non-standard, proprietary key exchange and encryption protocol</td></tr>
+    <tr><td><a href="https://cwe.mitre.org/data/definitions/322.html">CWE-322</a></td><td>Key Exchange without Entity Authentication</td><td>The key exchange does not authenticate the other party</td></tr>
+    <tr><td><a href="https://cwe.mitre.org/data/definitions/1204.html">CWE-1204</a></td><td>Generation of Weak Initialization Vector (IV)</td><td>The CBC IV is derived together with the key and fixed for the session</td></tr>
+    <tr><td><a href="https://cwe.mitre.org/data/definitions/759.html">CWE-759</a></td><td>Use of a One-Way Hash without a Salt</td><td>Empty PBKDF2 salt (limited impact in this case)</td></tr>
+    <tr><td><a href="https://cwe.mitre.org/data/definitions/319.html">CWE-319</a></td><td>Cleartext Transmission of Sensitive Information</td><td>Over HTTP, effectively the same as sending in cleartext</td></tr>
+    <tr><td><a href="https://cwe.mitre.org/data/definitions/294.html">CWE-294</a></td><td>Authentication Bypass by Capture-replay</td><td><strong>Unverified</strong>: applies if resending the RSA ciphertext allows login</td></tr>
+    </tbody>
+  </table>
+  <figcaption><b>Table 6.1</b>Related CWEs</figcaption>
+  </figure>
+  <div class="box" role="note">
+    <div class="ic"><svg aria-hidden="true"><use href="#i-info"/></svg></div>
+    <div class="bd">CWE-916 (Use of Password Hash With Insufficient Computational Effort) concerns hashes used to store passwords. Here PBKDF2 is used to derive keys from the shared secret, so we judged that it does not apply.</div>
+  </div>
+
+  <div class="chap" id="capec"><span class="no">Chapter 7</span><h2>Related CAPEC entries</h2></div>
+  <figure class="tb">
+  <table class="stack">
+    <thead><tr><th style="width:16%">CAPEC</th><th style="width:34%">Name</th><th>Relation to this implementation</th></tr></thead>
+    <tbody>
+    <tr><td><a href="https://capec.mitre.org/data/definitions/157.html">CAPEC-157</a></td><td>Sniffing Attacks</td><td>Passively observing traffic on the same LAN or Wi-Fi</td></tr>
+    <tr><td><a href="https://capec.mitre.org/data/definitions/20.html">CAPEC-20</a></td><td>Encryption Brute Forcing</td><td>Trying all 1,000 private keys</td></tr>
+    <tr><td><a href="https://capec.mitre.org/data/definitions/97.html">CAPEC-97</a></td><td>Cryptanalysis</td><td>Computing discrete logarithms in a small group</td></tr>
+    <tr><td><a href="https://capec.mitre.org/data/definitions/94.html">CAPEC-94</a></td><td>Adversary in the Middle (AiTM)</td><td>Intercepting the unauthenticated key exchange</td></tr>
+    <tr><td><a href="https://capec.mitre.org/data/definitions/102.html">CAPEC-102</a></td><td>Session Sidejacking</td><td>Hijacking the admin session with a sniffed Bearer token</td></tr>
+    <tr><td><a href="https://capec.mitre.org/data/definitions/60.html">CAPEC-60</a></td><td>Reusing Session IDs (aka Session Replay)</td><td><strong>Unverified</strong>: reuse of sessions or RSA ciphertext</td></tr>
+    </tbody>
+  </table>
+  <figcaption><b>Table 7.1</b>Related CAPEC entries</figcaption>
+  </figure>
+
+  <div class="chap" id="cvss"><span class="no">Chapter 8</span><h2>CVSS scores (v3.1 base)</h2></div>
+  <figure class="tb">
+  <table class="stack">
+    <thead><tr><th style="width:24%">Assumption</th><th style="width:14%">Score</th><th>Vector and rationale</th></tr></thead>
+    <tbody>
+    <tr>
+      <td><strong>A:</strong> LAN-side admin interface uses HTTP by default</td>
+      <td><span class="score" style="color:var(--red)">7.1</span><br>High</td>
+      <td><code>CVSS:3.1/AV:A/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H</code><br>
+        AV:A: the attacker must be on the same LAN or Wi-Fi.<br>
+        AC:H: the attacker must be in a position to observe traffic (shared Wi-Fi, ARP spoofing, etc.).<br>
+        PR:N: no privileges required. UI:R: an administrator must log in.<br>
+        C/I/A:H: a hijacked admin session allows viewing, changing and disabling settings.</td>
+    </tr>
+    <tr>
+      <td>Reference: passive eavesdropping only (no session hijacking)</td>
+      <td><span class="score" style="color:var(--amber)">4.8</span><br>Medium</td>
+      <td><code>CVSS:3.1/AV:A/AC:H/PR:N/UI:R/S:U/C:H/I:N/A:N</code><br>
+        Assumes the attacker can only read the contents of encrypted requests and responses.</td>
+    </tr>
+    <tr>
+      <td>Reference: remote management from the Internet enabled over HTTP</td>
+      <td><span class="score" style="color:var(--red)">7.5</span><br>High</td>
+      <td><code>CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H</code><br>
+        Assumes an on-path attacker (and that this is not the default setting).</td>
+    </tr>
+    <tr>
+      <td><strong>B:</strong> HTTPS enforced by default</td>
+      <td>Not scored</td>
+      <td>The proprietary layer plays no protective role, so it is not scored as a standalone vulnerability. If the user enables HTTP, the situation is the same as assumption A.</td>
+    </tr>
+    </tbody>
+  </table>
+  <figcaption><b>Table 8.1</b>CVSS v3.1 base scores</figcaption>
+  </figure>
+  <div class="box" role="note">
+    <div class="ic"><svg aria-hidden="true"><use href="#i-info"/></svg></div>
+    <div class="bd">These scores were calculated by the AI and vary with the assumptions. They can be rechecked with the <a href="https://www.first.org/cvss/calculator/3.1">FIRST CVSS v3.1 Calculator</a>.</div>
+  </div>
+
+  <div class="chap" id="todo"><span class="no">Chapter 9</span><h2>Open items and recommended countermeasures</h2></div>
+  <h3><span class="n">9.1</span>To be verified on the device</h3>
+  <ul>
+    <li>Whether the admin interface defaults to HTTP or HTTPS, and whether HTTP access is automatically redirected to HTTPS.</li>
+    <li>Whether there is a setting to enable HTTP and, if so, whether the manual includes a warning (Supplemental Q12-2).</li>
+    <li>Whether there is a remote management feature from the Internet side, and its default setting and protocol.</li>
+    <li>Whether the RSA key pair is unique per unit or shared across all units.</li>
+    <li>Whether a login is possible by resending the RSA ciphertext or a session token (replay).</li>
+    <li>Whether response data contains sensitive information such as the Wi-Fi passphrase.</li>
+  </ul>
+
+  <h3><span class="n">9.2</span>Recommended countermeasures for the manufacturer</h3>
+  <div class="rec" id="R1"><div class="hd"><span class="id">R1</span><span class="tt">Serve the admin interface over HTTPS only</span></div>
+    <div class="bd"><p>Serve the admin interface over HTTPS only (redirect HTTP to HTTPS and use HSTS).</p></div></div>
+  <div class="rec" id="R2"><div class="hd"><span class="id">R2</span><span class="tt">Remove the proprietary key exchange and encryption layer and rely on TLS</span></div>
+    <div class="bd"><p>Remove the proprietary key exchange and encryption layer and rely on TLS. If it must be kept, use a standard key exchange (such as ECDHE), a cryptographically secure random number generator (<code>crypto.getRandomValues</code>) and authenticated encryption (such as AES-GCM).</p></div></div>
+  <div class="rec" id="R3"><div class="hd"><span class="id">R3</span><span class="tt">Prevent replay</span></div>
+    <div class="bd"><p>To prevent replay, include a nonce issued by the server for each attempt in the password ciphertext.</p></div></div>
+
+  <h3><span class="n">9.3</span>What users can do</h3>
+  <div class="rec" id="R4"><div class="hd"><span class="id">R4</span><span class="tt">Access the admin interface over HTTPS</span></div>
+    <div class="bd"><p>Access the admin interface over HTTPS (do not use it over HTTP).</p></div></div>
+  <div class="rec" id="R5"><div class="hd"><span class="id">R5</span><span class="tt">Disable remote management if unused</span></div>
+    <div class="bd"><p>If you do not use remote management, disable it.</p></div></div>
+  <div class="rec" id="R6"><div class="hd"><span class="id">R6</span><span class="tt">Access only from trusted networks</span></div>
+    <div class="bd"><p>Limit the devices used to access the admin interface to trusted networks (wired, or your home Wi-Fi).</p></div></div>
+
+  <div class="chap" id="reclist"><span class="no">Appendix A</span><h2>List of recommendations</h2></div>
+  <figure class="tb">
+  <table class="stack">
+    <thead><tr><th style="width:12%">No.</th><th>Recommendation</th><th style="width:22%">For</th></tr></thead>
+    <tbody>
+    <tr><td><a href="#R1">R1</a></td><td>Serve the admin interface over HTTPS only</td><td>Manufacturer</td></tr>
+    <tr><td><a href="#R2">R2</a></td><td>Remove the proprietary key exchange and encryption layer and rely on TLS</td><td>Manufacturer</td></tr>
+    <tr><td><a href="#R3">R3</a></td><td>Prevent replay</td><td>Manufacturer</td></tr>
+    <tr><td><a href="#R4">R4</a></td><td>Access the admin interface over HTTPS</td><td>User</td></tr>
+    <tr><td><a href="#R5">R5</a></td><td>Disable remote management if unused</td><td>User</td></tr>
+    <tr><td><a href="#R6">R6</a></td><td>Access only from trusted networks</td><td>User</td></tr>
+    </tbody>
+  </table>
+  <figcaption><b>Table A.1</b>List of recommendations</figcaption>
+  </figure>
+
+  <div class="chap" id="refs"><span class="no">Appendix B</span><h2>References</h2></div>
+  <ol class="bib">
+    <li><span>IPA, "★1 (Level 1) Conformance Criteria and Evaluation Procedures" (Japanese)<br><a href="https://www.ipa.go.jp/security/jc-star/tekigou-kijzyun-guide/label1/index.html">https://www.ipa.go.jp/security/jc-star/tekigou-kizyun-guide/label1/index.html</a></span></li>
+    <li><span>IPA, "★1 Conformance Criteria (Security Requirements and Conformance Criteria)" (Japanese)<br><a href="https://www.ipa.go.jp/security/jc-star/tekigou-kizyun-guide/label1/begoj90000004zgc-att/star1_requirements.pdf">star1_requirements.pdf</a></span></li>
+    <li><span>IPA, "★1 Correspondence Table of Conformance Criteria and Evaluation Procedures" (Japanese)<br><a href="https://www.ipa.go.jp/security/jc-star/tekigou-kizyun-guide/label1/begoj90000004zgc-att/JC-STARlevel1_tekigoukizyun_hyouka_taisyohyo.pdf">JC-STARlevel1_tekigoukizyun_hyouka_taisyohyo.pdf</a></span></li>
+    <li><span>IPA, "★1 Evaluation Guide" (Japanese)<br><a href="https://www.ipa.go.jp/security/jc-star/tekigou-kizyun-guide/label1/begoj90000004zgc-att/lebel1hyoukaguide.pdf">lebel1hyoukaguide.pdf</a></span></li>
+    <li><span>IPA, "★1 Supplemental Evaluation Guidance (2025-05-22)" (Japanese)<br><a href="https://www.ipa.go.jp/security/jc-star/tekigou-kizyun-guide/label1/begoj90000004zgc-att/JC-STAR1_Supplemental_Evaluation_Guide_20250522.pdf">JC-STAR1_Supplemental_Evaluation_Guide_20250522.pdf</a></span></li>
+    <li><span>ETSI EN 303 645 V2.1.1 (English original, distributed by IPA)<br><a href="https://www.ipa.go.jp/security/controlsystem/hjuojm000000418j-att/en_303645v020101p.pdf">en_303645v020101p.pdf</a> / Japanese translation: <a href="https://www.ipa.go.jp/security/controlsystem/hjuojm000000418j-att/000108215.pdf">000108215.pdf</a></span></li>
+    <li><span>NIST IR 8259A, "IoT Device Cybersecurity Capability Core Baseline"<br><a href="https://nvlpubs.nist.gov/nistpubs/ir/2020/NIST.IR.8259A.pdf">NIST.IR.8259A.pdf</a></span></li>
+    <li><span>NIST IR 8425, "Profile of the IoT Core Baseline for Consumer IoT Products"<br><a href="https://nvlpubs.nist.gov/nistpubs/ir/2022/NIST.IR.8425.pdf">NIST.IR.8425.pdf</a></span></li>
+    <li><span>EN 18031-1:2024 (preview; table of contents only reviewed)<br><a href="https://www.nek.no/wp-content/uploads/2025/02/nek-en-18031-1_2024_en_001.pdf">nek-en-18031-1_2024_en_001.pdf</a></span></li>
+    <li><span>MITRE CWE <a href="https://cwe.mitre.org/">https://cwe.mitre.org/</a> / MITRE CAPEC <a href="https://capec.mitre.org/">https://capec.mitre.org/</a></span></li>
+  </ol>
+
+  <p class="endnote">This report was prepared by the owner to check the behaviour of their own device. Its content is an AI analysis and assessment, and its accuracy is not guaranteed. Before publishing information about an unpatched vulnerability, consider reporting it to the manufacturer or using the Information Security Early Warning Partnership run by IPA and JPCERT/CC.</p>
+  <p class="endnote" style="margin-top:8px;border-top:0;padding-top:0">This is an English translation of the Japanese original (version 1.1). Quotations from Japanese-language JC-STAR documents are translations; where they differ, the Japanese text prevails.</p>
+</main>
+
+<script>{
+  for (const b of document.querySelectorAll('.copy')) {
+    b.addEventListener('click', async () => {
+      const el = document.getElementById(b.dataset.for);
+      try { await navigator.clipboard.writeText(el.textContent); b.textContent = 'Copied'; }
+      catch (e) { b.textContent = 'Copy failed'; }
+      setTimeout(() => { b.textContent = 'Copy'; }, 1800);
+    });
+  }
+}</script>
+</body>
 </html>
